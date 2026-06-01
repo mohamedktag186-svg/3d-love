@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>بحبك اوي يا بنوتي حبيبتي</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#000;overflow:hidden;font-family:Georgia,serif;}
+
+#intro{
+  position:fixed;inset:0;z-index:100;
+  background:#000;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  overflow:hidden;
+}
+#intro-canvas{position:absolute;inset:0;}
+#intro-content{
+  position:relative;z-index:2;
+  display:flex;flex-direction:column;align-items:center;gap:28px;
+  opacity:0;animation:fadeInContent 1.2s 0.8s forwards;
+}
+@keyframes fadeInContent{to{opacity:1;}}
+#intro-title{
+  font-size:clamp(18px,5vw,32px);
+  font-weight:bold;color:#ff69b4;
+  text-shadow:0 0 20px #ff1493,0 0 50px #ff1493;
+  direction:rtl;text-align:center;line-height:1.6;
+}
+#enter-btn{
+  padding:14px 48px;border:2px solid #ff69b4;border-radius:50px;
+  background:rgba(255,20,147,0.12);color:#ff69b4;
+  font-size:18px;cursor:pointer;letter-spacing:2px;
+  box-shadow:0 0 20px #ff1493,inset 0 0 20px rgba(255,20,147,0.1);
+  transition:all 0.3s;
+}
+#enter-btn:hover{background:rgba(255,20,147,0.3);box-shadow:0 0 40px #ff1493,inset 0 0 30px rgba(255,20,147,0.2);}
+#enter-btn:active{transform:scale(0.96);}
+
+#main{position:fixed;inset:0;opacity:0;pointer-events:none;transition:opacity 1.5s;}
+#main.visible{opacity:1;pointer-events:all;}
+#tc{width:100vw;height:100vh;}
+#title{
+  position:fixed;top:18px;left:0;width:100%;
+  text-align:center;pointer-events:none;
+  font-size:clamp(14px,4vw,24px);font-weight:bold;
+  color:#ff69b4;direction:rtl;
+  text-shadow:0 0 12px #ff1493,0 0 30px #ff1493,0 0 60px #c71585;
+}
+#hint{
+  position:fixed;bottom:40px;left:0;width:100%;
+  text-align:center;pointer-events:none;
+  color:#ff69b4;font-size:11px;opacity:0.4;
+}
+#music-bar{
+  position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:10px;
+  background:rgba(0,0,0,0.55);border:1px solid #ff1493;
+  border-radius:30px;padding:6px 18px;z-index:10;
+}
+#music-bar span{color:#ff69b4;font-size:12px;}
+#toggle-music{
+  background:none;border:none;cursor:pointer;
+  color:#ff69b4;font-size:18px;line-height:1;
+}
+.bar-eq{display:flex;gap:3px;align-items:flex-end;height:16px;}
+.bar-eq div{width:3px;background:#ff69b4;border-radius:2px;animation:eq 0.8s infinite alternate;}
+.bar-eq div:nth-child(1){animation-delay:0s;}
+.bar-eq div:nth-child(2){animation-delay:0.2s;}
+.bar-eq div:nth-child(3){animation-delay:0.4s;}
+.bar-eq div:nth-child(4){animation-delay:0.1s;}
+@keyframes eq{from{height:4px;}to{height:14px;}}
+.bar-eq.paused div{animation-play-state:paused;}
+</style>
+</head>
+<body>
+
+<div id="intro">
+  <canvas id="intro-canvas"></canvas>
+  <div id="intro-content">
+    <div id="intro-title">
+      💕 بحبك اوي<br>يا بنوتي حبيبتي 💕
+    </div>
+    <button id="enter-btn" onclick="enterSite()">✨ ادخلي ✨</button>
+  </div>
+</div>
+
+<div id="main">
+  <div id="tc"></div>
+  <div id="title">بحبك اوي يا بنوتي حبيبتي</div>
+  <div id="hint">اسحب للتدوير • Drag to rotate</div>
+  <div id="music-bar">
+    <button id="toggle-music" onclick="toggleMusic()">⏸</button>
+    <span>🎵 موسيقى</span>
+    <div class="bar-eq" id="eq">
+      <div></div><div></div><div></div><div></div>
+    </div>
+  </div>
+</div>
+
+<audio id="bgmusic" loop>
+  <source src="music.mp3" type="audio/mpeg">
+</audio>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ══ INTRO PARTICLES ══ */
+let introActive = true; // ← المفتاح الذي يوقف الـ loop
+
+(function(){
+  const cv = document.getElementById('intro-canvas');
+  const ctx = cv.getContext('2d');
+  let W, H;
+  function resize(){ W = cv.width = window.innerWidth; H = cv.height = window.innerHeight; }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // تقليل عدد الجزيئات من 300 → 120 لتخفيف الحمل
+  const pts = [];
+  for(let i = 0; i < 120; i++){
+    pts.push({
+      x: Math.random() * W,
+      y: -Math.random() * H * 2,
+      vx: (Math.random() - .5) * 1.2,
+      vy: 1 + Math.random() * 3,
+      r: Math.random() * 3 + 0.5,
+      hue: 300 + Math.random() * 60,
+      alpha: Math.random() * 0.8 + 0.2,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+
+  let t = 0;
+  function drawIntro(){
+    if(!introActive) return; // ← يوقف الـ loop فورًا عند الضغط
+    requestAnimationFrame(drawIntro);
+    t += 0.02;
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, 0, W, H);
+    for(const p of pts){
+      p.x += p.vx + Math.sin(t + p.phase) * 0.5;
+      p.y += p.vy;
+      if(p.y > H + 10){ p.y = -10; p.x = Math.random() * W; }
+      const bright = 50 + 30 * Math.sin(t * 2 + p.phase);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${p.hue},90%,${bright}%,${p.alpha})`;
+      ctx.fill();
+    }
+  }
+  drawIntro();
+})();
+
+/* ══ ENTER ══ */
+function enterSite(){
+  introActive = false; // ← يوقف loop الجزيئات
+
+  const audio = document.getElementById('bgmusic');
+  audio.volume = 0.7;
+  audio.play().catch(()=>{});
+
+  const intro = document.getElementById('intro');
+  const main  = document.getElementById('main');
+  intro.style.transition = 'opacity 1.5s';
+  intro.style.opacity = '0';
+  setTimeout(()=>{ intro.style.display = 'none'; }, 1500);
+
+  main.classList.add('visible');
+  initScene();
+}
+
+/* ══ MUSIC ══ */
+let musicPlaying = true;
+function toggleMusic(){
+  const audio = document.getElementById('bgmusic');
+  const btn   = document.getElementById('toggle-music');
+  const eq    = document.getElementById('eq');
+  if(musicPlaying){ audio.pause(); btn.textContent='▶'; eq.classList.add('paused'); }
+  else             { audio.play();  btn.textContent='⏸'; eq.classList.remove('paused'); }
+  musicPlaying = !musicPlaying;
+}
+
+/* ══ THREE.JS SCENE ══ */
+function initScene(){
+  const container = document.getElementById('tc');
+  const W = window.innerWidth, H = window.innerHeight;
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setSize(W, H);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(55, W/H, 0.1, 1000);
+  camera.position.set(0, 3, 22); camera.lookAt(0, 1, 0);
+
+  scene.add(new THREE.AmbientLight(0x110008, 1));
+  const pinkL  = new THREE.PointLight(0xff1493, 4, 60); pinkL.position.set(0,6,10);   scene.add(pinkL);
+  const pinkL2 = new THREE.PointLight(0xff69b4, 3, 40); pinkL2.position.set(-8,0,6);  scene.add(pinkL2);
+  const pinkL3 = new THREE.PointLight(0xc71585, 3, 40); pinkL3.position.set(8,0,6);   scene.add(pinkL3);
+  const moonLight = new THREE.DirectionalLight(0xd4e8ff, 1.2); moonLight.position.set(-18,14,-25); scene.add(moonLight);
+
+  // Stars
+  const sg = new THREE.BufferGeometry();
+  const spos = new Float32Array(5000*3);
+  for(let i=0;i<5000;i++){ spos[i*3]=(Math.random()-.5)*300; spos[i*3+1]=(Math.random()-.5)*300; spos[i*3+2]=-20-Math.random()*80; }
+  sg.setAttribute('position', new THREE.BufferAttribute(spos,3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({color:0xffffff,size:0.22,transparent:true,opacity:0.75})));
+
+  function makeGlowTex(r,g,b){
+    const c=document.createElement('canvas'); c.width=64; c.height=64;
+    const cx=c.getContext('2d');
+    const gr=cx.createRadialGradient(32,32,0,32,32,32);
+    gr.addColorStop(0,`rgba(${r},${g},${b},1)`);
+    gr.addColorStop(0.2,`rgba(${r},${g},${b},0.6)`);
+    gr.addColorStop(1,'rgba(0,0,0,0)');
+    cx.fillStyle=gr; cx.fillRect(0,0,64,64);
+    return new THREE.CanvasTexture(c);
+  }
+  const glowTex = makeGlowTex(255,255,220);
+  const twinkles = [];
+  for(let i=0;i<35;i++){
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,opacity:0.5+Math.random()*0.5,depthWrite:false}));
+    const sz=0.2+Math.random()*0.8; sp.scale.set(sz,sz,sz);
+    sp.position.set((Math.random()-.5)*70,(Math.random()-.5)*35,-15-Math.random()*30);
+    sp._phase=Math.random()*Math.PI*2; sp._base=sp.material.opacity;
+    scene.add(sp); twinkles.push(sp);
+  }
+
+  // Moon
+  function makeMoonCanvas(){
+    const c=document.createElement('canvas'); c.width=512; c.height=512;
+    const cx=c.getContext('2d'); const R=240;
+    cx.clearRect(0,0,512,512);
+    const base=cx.createRadialGradient(180,160,20,220,210,R);
+    base.addColorStop(0,'#fff8e7'); base.addColorStop(0.3,'#f0e8c8');
+    base.addColorStop(0.65,'#d4c890'); base.addColorStop(0.85,'#b8a868'); base.addColorStop(1,'#705a30');
+    cx.save(); cx.beginPath(); cx.arc(256,256,R,0,Math.PI*2); cx.clip();
+    cx.fillStyle=base; cx.fillRect(0,0,512,512);
+    [[220,180,90,0.28],[260,260,70,0.22],[170,300,55,0.2],[310,200,50,0.18],[180,230,40,0.15],[290,320,45,0.17],[240,130,35,0.12],[150,190,38,0.14]].forEach(([x,y,r,a])=>{
+      const mg=cx.createRadialGradient(x,y,0,x,y,r);
+      mg.addColorStop(0,`rgba(80,65,30,${a})`); mg.addColorStop(1,'rgba(80,65,30,0)');
+      cx.fillStyle=mg; cx.fillRect(0,0,512,512);
+    });
+    [[200,180,22],[260,280,16],[160,310,18],[310,220,14],[180,240,10],[300,300,12],[240,150,13],[130,210,9],[320,170,8],[270,340,10],[210,330,8],[350,260,7]].forEach(([x,y,r])=>{
+      const rim=cx.createRadialGradient(x-r*0.3,y-r*0.3,r*0.5,x,y,r*1.2);
+      rim.addColorStop(0,'rgba(255,245,200,0.0)'); rim.addColorStop(0.7,'rgba(255,245,200,0.0)');
+      rim.addColorStop(0.85,'rgba(255,245,200,0.35)'); rim.addColorStop(1,'rgba(255,245,200,0.0)');
+      cx.fillStyle=rim; cx.fillRect(0,0,512,512);
+      const floor=cx.createRadialGradient(x+r*0.2,y+r*0.2,0,x,y,r*0.85);
+      floor.addColorStop(0,'rgba(60,50,20,0.5)'); floor.addColorStop(1,'rgba(60,50,20,0)');
+      cx.fillStyle=floor; cx.fillRect(0,0,512,512);
+    });
+    const shadow=cx.createRadialGradient(370,256,60,400,256,260);
+    shadow.addColorStop(0,'rgba(0,0,0,0)'); shadow.addColorStop(0.5,'rgba(0,0,0,0.08)'); shadow.addColorStop(1,'rgba(0,0,20,0.55)');
+    cx.fillStyle=shadow; cx.fillRect(0,0,512,512);
+    const edge=cx.createRadialGradient(256,256,R*0.6,256,256,R);
+    edge.addColorStop(0,'rgba(0,0,0,0)'); edge.addColorStop(1,'rgba(0,0,0,0.45)');
+    cx.fillStyle=edge; cx.fillRect(0,0,512,512);
+    cx.restore();
+    return new THREE.CanvasTexture(c);
+  }
+  const moon=new THREE.Mesh(new THREE.SphereGeometry(5,48,48),new THREE.MeshStandardMaterial({map:makeMoonCanvas(),roughness:0.95,metalness:0.0}));
+  moon.position.set(-18,14,-30); scene.add(moon);
+  const moonGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:makeGlowTex(200,220,255),transparent:true,opacity:0.5,depthWrite:false}));
+  moonGlow.scale.set(18,18,18); moonGlow.position.copy(moon.position); scene.add(moonGlow);
+
+  // Heart
+  function heartXY(t){ return [16*Math.pow(Math.sin(t),3), 13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t)]; }
+  const NPART=8000;
+  const hg=new THREE.BufferGeometry();
+  const hpos=new Float32Array(NPART*3), hcol=new Float32Array(NPART*3);
+  for(let i=0;i<NPART;i++){
+    const t=Math.random()*Math.PI*2; const [bx,by]=heartXY(t);
+    const phi=(Math.random()-.5)*Math.PI*0.7; const spike=0.9+Math.random()*0.4;
+    hpos[i*3]=bx*spike*Math.cos(phi)*0.21;
+    hpos[i*3+1]=by*spike*0.21;
+    hpos[i*3+2]=bx*spike*Math.sin(phi)*0.21;
+    const br=0.45+Math.random()*0.45;
+    hcol[i*3]=br; hcol[i*3+1]=br*0.1+Math.random()*0.15; hcol[i*3+2]=br*0.55+Math.random()*0.2;
+  }
+  hg.setAttribute('position',new THREE.BufferAttribute(hpos,3));
+  hg.setAttribute('color',new THREE.BufferAttribute(hcol,3));
+  const heart=new THREE.Points(hg,new THREE.PointsMaterial({size:0.13,vertexColors:true,transparent:true,opacity:1}));
+  heart.position.y=2.5;
+
+  const cg=new THREE.BufferGeometry();
+  const cp=new Float32Array(800*3), cc=new Float32Array(800*3);
+  for(let i=0;i<800;i++){
+    const t=Math.random()*Math.PI*2; const [bx,by]=heartXY(t); const phi=(Math.random()-.5)*Math.PI*0.5;
+    cp[i*3]=bx*0.17*Math.cos(phi); cp[i*3+1]=by*0.17; cp[i*3+2]=bx*0.17*Math.sin(phi);
+    cc[i*3]=1; cc[i*3+1]=0.4+Math.random()*0.3; cc[i*3+2]=0.7+Math.random()*0.3;
+  }
+  cg.setAttribute('position',new THREE.BufferAttribute(cp,3));
+  cg.setAttribute('color',new THREE.BufferAttribute(cc,3));
+  const core=new THREE.Points(cg,new THREE.PointsMaterial({size:0.22,vertexColors:true,transparent:true,opacity:0.9}));
+  core.position.y=2.5;
+
+  const stMat=new THREE.MeshBasicMaterial({color:0xff1493});
+  const stem=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.1,3,12),stMat); stem.position.y=-0.2;
+  const base2=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.2,0.25,16),stMat); base2.position.y=-1.75;
+  const refDisk=new THREE.Mesh(new THREE.CylinderGeometry(5,5,0.02,64),new THREE.MeshPhongMaterial({color:0x1a001a,shininess:200,transparent:true,opacity:0.5}));
+  refDisk.position.y=-2;
+
+  // Ring text
+  const MSG='بحبك اوي يا بنوتي حبيبتي  ';
+  function makeChar(ch){
+    const c=document.createElement('canvas'); c.width=64; c.height=64;
+    const cx=c.getContext('2d'); cx.clearRect(0,0,64,64);
+    cx.font='bold 36px Arial'; cx.fillStyle='rgba(255,255,255,1)';
+    cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText(ch,32,32);
+    return new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
+  }
+  const ringCfg=[
+    {r:4.5,y:-2,speed:0.007,dir:1},{r:5.5,y:-2,speed:0.005,dir:-1},
+    {r:6.5,y:-2,speed:0.006,dir:1},{r:7.5,y:-2,speed:0.004,dir:-1},
+    {r:8.5,y:-2,speed:0.005,dir:1},{r:9.5,y:-2,speed:0.003,dir:-1},
+  ];
+  const allSprites=[];
+  ringCfg.forEach((cfg,ri)=>{
+    const count=Math.round(cfg.r*5.5);
+    const full=(MSG).repeat(Math.ceil(count/MSG.length)+1).slice(0,count);
+    full.split('').forEach((ch,j)=>{
+      const sp=makeChar(ch); sp.scale.set(0.55,0.55,0.55);
+      sp._cfg=cfg; sp._baseAngle=(j/count)*Math.PI*2; sp._ri=ri;
+      allSprites.push(sp);
+    });
+  });
+  const orbitDots=[];
+  ringCfg.forEach(cfg=>{
+    for(let j=0;j<120;j++){
+      const a=(j/120)*Math.PI*2;
+      const m=new THREE.Mesh(new THREE.SphereGeometry(0.03,4,4),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.2}));
+      m.position.set(Math.cos(a)*cfg.r,cfg.y,Math.sin(a)*cfg.r);
+      orbitDots.push(m);
+    }
+  });
+
+  const pivot=new THREE.Group(); scene.add(pivot);
+  [heart,core,stem,base2,refDisk,...allSprites,...orbitDots].forEach(o=>pivot.add(o));
+
+  // Drag
+  let isDrag=false,prevX=0,prevY=0,rotY=0,rotX=0.2;
+  const el=renderer.domElement;
+  el.addEventListener('mousedown',e=>{isDrag=true;prevX=e.clientX;prevY=e.clientY;});
+  window.addEventListener('mouseup',()=>isDrag=false);
+  window.addEventListener('mousemove',e=>{if(!isDrag)return;rotY+=(e.clientX-prevX)*0.008;rotX+=(e.clientY-prevY)*0.005;rotX=Math.max(-1.2,Math.min(1.2,rotX));prevX=e.clientX;prevY=e.clientY;});
+  el.addEventListener('touchstart',e=>{isDrag=true;prevX=e.touches[0].clientX;prevY=e.touches[0].clientY;},{passive:true});
+  window.addEventListener('touchend',()=>isDrag=false);
+  window.addEventListener('touchmove',e=>{if(!isDrag)return;rotY+=(e.touches[0].clientX-prevX)*0.008;rotX+=(e.touches[0].clientY-prevY)*0.005;rotX=Math.max(-1.2,Math.min(1.2,rotX));prevX=e.touches[0].clientX;prevY=e.touches[0].clientY;},{passive:true});
+
+  window.addEventListener('resize',()=>{
+    const nW=window.innerWidth,nH=window.innerHeight;
+    camera.aspect=nW/nH; camera.updateProjectionMatrix();
+    renderer.setSize(nW,nH);
+  });
+
+  let time=0;
+  const baseHP=hpos.slice();
+  function animate(){
+    requestAnimationFrame(animate);
+    time+=0.016;
+    if(!isDrag) rotY+=0.004;
+    pivot.rotation.y=rotY; pivot.rotation.x=rotX;
+
+    const pa=hg.attributes.position.array;
+    const pulse=1+0.065*Math.sin(time*2.2);
+    for(let i=0;i<NPART;i++){pa[i*3]=baseHP[i*3]*pulse;pa[i*3+1]=baseHP[i*3+1]*pulse;pa[i*3+2]=baseHP[i*3+2]*pulse;}
+    hg.attributes.position.needsUpdate=true;
+
+    allSprites.forEach(sp=>{
+      const cfg=sp._cfg;
+      const a=sp._baseAngle+time*cfg.speed*cfg.dir;
+      const vis=0.35+0.65*((Math.sin(a)+1)/2);
+      sp.position.set(Math.cos(a)*cfg.r,cfg.y,Math.sin(a)*cfg.r);
+      sp.material.opacity=vis*(0.95-sp._ri*0.08);
+    });
+
+    moon.rotation.y=time*0.015;
+    moonGlow.material.opacity=0.4+0.15*Math.sin(time*0.4);
+    twinkles.forEach(s=>{s.material.opacity=s._base*(0.5+0.5*Math.sin(time*1.5+s._phase));});
+
+    pinkL.intensity=4+2*Math.sin(time*2);
+    pinkL2.intensity=3+1.5*Math.sin(time*1.7+1);
+    pinkL3.intensity=3+1.5*Math.sin(time*1.3+2);
+
+    renderer.render(scene,camera);
+  }
+  animate();
+}
+</script>
+</body>
+</html>
